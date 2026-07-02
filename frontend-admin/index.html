@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Org Admin — Feature Flags</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Organization Admin</h1>
+      <p class="subtitle">Manage feature flags for your organization</p>
+    </header>
+
+    <section id="auth-section">
+      <div class="tabs">
+        <button type="button" id="tab-login" class="active">Login</button>
+        <button type="button" id="tab-signup">Sign up</button>
+      </div>
+
+      <form id="login-form" class="card">
+        <h2>Login</h2>
+        <label>
+          Email
+          <input type="email" id="login-email" required>
+        </label>
+        <label>
+          Password
+          <input type="password" id="login-password" required>
+        </label>
+        <button type="submit">Sign in</button>
+        <p id="login-message" class="message" hidden></p>
+      </form>
+
+      <form id="signup-form" class="card" hidden>
+        <h2>Sign up</h2>
+        <p class="hint">Use the organization ID provided by the Super Admin.</p>
+        <label>
+          Organization ID
+          <input type="number" id="signup-org-id" required min="1">
+        </label>
+        <label>
+          Email
+          <input type="email" id="signup-email" required>
+        </label>
+        <label>
+          Password
+          <input type="password" id="signup-password" required minlength="6">
+        </label>
+        <button type="submit">Create account</button>
+        <p id="signup-message" class="message" hidden></p>
+      </form>
+    </section>
+
+    <section id="dashboard-section" hidden>
+      <div class="toolbar">
+        <div>
+          <h2>Feature Flags</h2>
+          <p class="hint" id="user-info"></p>
+        </div>
+        <button id="logout-btn" class="secondary">Logout</button>
+      </div>
+
+      <form id="create-flag-form" class="card">
+        <h3>Create Feature Flag</h3>
+        <label>
+          Feature key
+          <input type="text" id="feature-key" placeholder="dark_mode" required pattern="[a-zA-Z0-9_]+">
+        </label>
+        <label>
+          <input type="checkbox" id="feature-enabled"> Enabled on create
+        </label>
+        <button type="submit">Create flag</button>
+        <p id="create-message" class="message" hidden></p>
+      </form>
+
+      <div class="card">
+        <h3>Your Flags</h3>
+        <ul id="flag-list"></ul>
+      </div>
+    </section>
+  </div>
+  <script src="app.js"></script>
+  <script>
+    const authSection = document.getElementById('auth-section');
+    const dashboardSection = document.getElementById('dashboard-section');
+    const loginForm = document.getElementById('login-form');
+    const signupForm = document.getElementById('signup-form');
+    const createFlagForm = document.getElementById('create-flag-form');
+    const flagList = document.getElementById('flag-list');
+    const userInfo = document.getElementById('user-info');
+
+    document.getElementById('tab-login').addEventListener('click', () => {
+      loginForm.hidden = false;
+      signupForm.hidden = true;
+      document.getElementById('tab-login').classList.add('active');
+      document.getElementById('tab-signup').classList.remove('active');
+    });
+
+    document.getElementById('tab-signup').addEventListener('click', () => {
+      loginForm.hidden = true;
+      signupForm.hidden = false;
+      document.getElementById('tab-signup').classList.add('active');
+      document.getElementById('tab-login').classList.remove('active');
+    });
+
+    function showDashboard(user) {
+      authSection.hidden = true;
+      dashboardSection.hidden = false;
+      userInfo.textContent = `Logged in as ${user.email} (Org #${user.organizationId})`;
+      loadFlags();
+    }
+
+    async function loadFlags() {
+      try {
+        const flags = await api('/api/feature-flags');
+        flagList.innerHTML = flags.length
+          ? flags.map(f => `
+              <li class="flag-row">
+                <div>
+                  <span class="flag-key">${f.feature_key}</span>
+                  <span class="badge ${f.enabled ? 'on' : 'off'}">${f.enabled ? 'ENABLED' : 'DISABLED'}</span>
+                </div>
+                <div>
+                  <button type="button" class="secondary" data-id="${f.id}" data-enabled="${!f.enabled}">
+                    ${f.enabled ? 'Disable' : 'Enable'}
+                  </button>
+                  <button type="button" class="danger" data-delete="${f.id}">Delete</button>
+                </div>
+              </li>`).join('')
+          : '<li class="muted">No feature flags yet.</li>';
+
+        flagList.querySelectorAll('[data-id]').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            try {
+              await api(`/api/feature-flags/${btn.dataset.id}`, {
+                method: 'PATCH',
+                body: JSON.stringify({ enabled: btn.dataset.enabled === 'true' }),
+              });
+              loadFlags();
+            } catch (err) {
+              alert(err.message);
+            }
+          });
+        });
+
+        flagList.querySelectorAll('[data-delete]').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            if (!confirm('Delete this feature flag?')) return;
+            try {
+              await fetch(`${API_BASE}/api/feature-flags/${btn.dataset.delete}`, {
+                method: 'DELETE',
+                headers: { Authorization: `Bearer ${getToken()}` },
+              });
+              loadFlags();
+            } catch (err) {
+              alert(err.message);
+            }
+          });
+        });
+      } catch (err) {
+        flagList.innerHTML = `<li class="error">${err.message}</li>`;
+      }
+    }
+
+    loginForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById('login-message');
+      try {
+        const data = await api('/api/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({
+            email: document.getElementById('login-email').value,
+            password: document.getElementById('login-password').value,
+          }),
+        });
+        if (data.user.role !== 'ORG_ADMIN') {
+          throw new Error('This portal is for organization admins only');
+        }
+        setToken(data.token);
+        showDashboard(data.user);
+      } catch (err) {
+        showMessage(msg, err.message);
+      }
+    });
+
+    signupForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById('signup-message');
+      try {
+        const data = await api('/api/auth/signup', {
+          method: 'POST',
+          body: JSON.stringify({
+            email: document.getElementById('signup-email').value,
+            password: document.getElementById('signup-password').value,
+            organizationId: Number(document.getElementById('signup-org-id').value),
+            role: 'ORG_ADMIN',
+          }),
+        });
+        setToken(data.token);
+        showDashboard(data.user);
+      } catch (err) {
+        showMessage(msg, err.message);
+      }
+    });
+
+    createFlagForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById('create-message');
+      try {
+        await api('/api/feature-flags', {
+          method: 'POST',
+          body: JSON.stringify({
+            featureKey: document.getElementById('feature-key').value,
+            enabled: document.getElementById('feature-enabled').checked,
+          }),
+        });
+        document.getElementById('feature-key').value = '';
+        document.getElementById('feature-enabled').checked = false;
+        showMessage(msg, 'Feature flag created', 'success');
+        loadFlags();
+      } catch (err) {
+        showMessage(msg, err.message);
+      }
+    });
+
+    document.getElementById('logout-btn').addEventListener('click', () => {
+      clearToken();
+      dashboardSection.hidden = true;
+      authSection.hidden = false;
+    });
+  </script>
+</body>
+</html>

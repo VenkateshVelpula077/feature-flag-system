@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>End User — Feature Check</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Feature Check</h1>
+      <p class="subtitle">See if a feature is enabled for your organization</p>
+    </header>
+
+    <section id="auth-section">
+      <div class="tabs">
+        <button type="button" id="tab-login" class="active">Login</button>
+        <button type="button" id="tab-signup">Sign up</button>
+      </div>
+
+      <form id="login-form" class="card">
+        <h2>Login</h2>
+        <label>
+          Email
+          <input type="email" id="login-email" required>
+        </label>
+        <label>
+          Password
+          <input type="password" id="login-password" required>
+        </label>
+        <button type="submit">Sign in</button>
+        <p id="login-message" class="message" hidden></p>
+      </form>
+
+      <form id="signup-form" class="card" hidden>
+        <h2>Sign up</h2>
+        <p class="hint">Use the organization ID provided by your admin.</p>
+        <label>
+          Organization ID
+          <input type="number" id="signup-org-id" required min="1">
+        </label>
+        <label>
+          Email
+          <input type="email" id="signup-email" required>
+        </label>
+        <label>
+          Password
+          <input type="password" id="signup-password" required minlength="6">
+        </label>
+        <button type="submit">Create account</button>
+        <p id="signup-message" class="message" hidden></p>
+      </form>
+    </section>
+
+    <section id="check-section" hidden>
+      <div class="toolbar">
+        <div>
+          <h2>Check Feature</h2>
+          <p class="hint" id="user-info"></p>
+        </div>
+        <button id="logout-btn" class="secondary">Logout</button>
+      </div>
+
+      <form id="check-form" class="card">
+        <label>
+          Feature key
+          <input type="text" id="feature-key" placeholder="dark_mode" required>
+        </label>
+        <button type="submit">Check status</button>
+        <div id="result" hidden></div>
+        <p id="check-message" class="message" hidden></p>
+      </form>
+    </section>
+  </div>
+  <script src="app.js"></script>
+  <script>
+    const authSection = document.getElementById('auth-section');
+    const checkSection = document.getElementById('check-section');
+    const loginForm = document.getElementById('login-form');
+    const signupForm = document.getElementById('signup-form');
+    const checkForm = document.getElementById('check-form');
+    const resultEl = document.getElementById('result');
+    const userInfo = document.getElementById('user-info');
+
+    document.getElementById('tab-login').addEventListener('click', () => {
+      loginForm.hidden = false;
+      signupForm.hidden = true;
+      document.getElementById('tab-login').classList.add('active');
+      document.getElementById('tab-signup').classList.remove('active');
+    });
+
+    document.getElementById('tab-signup').addEventListener('click', () => {
+      loginForm.hidden = true;
+      signupForm.hidden = false;
+      document.getElementById('tab-signup').classList.add('active');
+      document.getElementById('tab-login').classList.remove('active');
+    });
+
+    function showCheckPage(user) {
+      authSection.hidden = true;
+      checkSection.hidden = false;
+      userInfo.textContent = `Logged in as ${user.email} (Org #${user.organizationId})`;
+    }
+
+    loginForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById('login-message');
+      try {
+        const data = await api('/api/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({
+            email: document.getElementById('login-email').value,
+            password: document.getElementById('login-password').value,
+          }),
+        });
+        if (data.user.role !== 'END_USER') {
+          throw new Error('This portal is for end users only. Use the Admin portal if you are an org admin.');
+        }
+        setToken(data.token);
+        showCheckPage(data.user);
+      } catch (err) {
+        showMessage(msg, err.message);
+      }
+    });
+
+    signupForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById('signup-message');
+      try {
+        const data = await api('/api/auth/signup', {
+          method: 'POST',
+          body: JSON.stringify({
+            email: document.getElementById('signup-email').value,
+            password: document.getElementById('signup-password').value,
+            organizationId: Number(document.getElementById('signup-org-id').value),
+            role: 'END_USER',
+          }),
+        });
+        setToken(data.token);
+        showCheckPage(data.user);
+      } catch (err) {
+        showMessage(msg, err.message);
+      }
+    });
+
+    checkForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById('check-message');
+      resultEl.hidden = true;
+      try {
+        const data = await api('/api/feature-flags/check', {
+          method: 'POST',
+          body: JSON.stringify({
+            featureKey: document.getElementById('feature-key').value,
+          }),
+        });
+
+        const label = data.enabled ? 'ENABLED' : 'DISABLED';
+        const note = data.exists ? '' : ' (flag does not exist — treated as disabled)';
+        resultEl.className = `result-box ${data.enabled ? 'enabled' : 'disabled'}`;
+        resultEl.textContent = `${data.featureKey}: ${label}${note}`;
+        resultEl.hidden = false;
+        showMessage(msg, '', 'success');
+      } catch (err) {
+        showMessage(msg, err.message);
+      }
+    });
+
+    document.getElementById('logout-btn').addEventListener('click', () => {
+      clearToken();
+      checkSection.hidden = true;
+      authSection.hidden = false;
+      resultEl.hidden = true;
+    });
+  </script>
+</body>
+</html>

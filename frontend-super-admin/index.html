@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Super Admin — Feature Flags</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Super Admin</h1>
+      <p class="subtitle">Manage organizations</p>
+    </header>
+
+    <section id="login-section">
+      <h2>Login</h2>
+      <form id="login-form">
+        <label>
+          Email
+          <input type="email" id="email" required value="superadmin@byepo.com">
+        </label>
+        <label>
+          Password
+          <input type="password" id="password" required value="superadmin123">
+        </label>
+        <button type="submit">Sign in</button>
+      </form>
+      <p id="login-message" class="message" hidden></p>
+    </section>
+
+    <section id="dashboard-section" hidden>
+      <div class="toolbar">
+        <h2>Organizations</h2>
+        <button id="logout-btn" class="secondary">Logout</button>
+      </div>
+
+      <form id="create-org-form" class="card">
+        <h3>Create Organization</h3>
+        <label>
+          Organization name
+          <input type="text" id="org-name" placeholder="Acme Corp" required>
+        </label>
+        <button type="submit">Create</button>
+        <p id="create-message" class="message" hidden></p>
+      </form>
+
+      <div class="card">
+        <h3>All Organizations</h3>
+        <p class="hint">Share the organization ID with admins and users for signup.</p>
+        <ul id="org-list"></ul>
+      </div>
+    </section>
+  </div>
+  <script src="app.js"></script>
+  <script>
+    const loginSection = document.getElementById('login-section');
+    const dashboardSection = document.getElementById('dashboard-section');
+    const loginForm = document.getElementById('login-form');
+    const createOrgForm = document.getElementById('create-org-form');
+    const orgList = document.getElementById('org-list');
+    const loginMessage = document.getElementById('login-message');
+    const createMessage = document.getElementById('create-message');
+
+    function showDashboard() {
+      loginSection.hidden = true;
+      dashboardSection.hidden = false;
+      loadOrganizations();
+    }
+
+    async function loadOrganizations() {
+      try {
+        const orgs = await api('/api/super-admin/organizations');
+        orgList.innerHTML = orgs.length
+          ? orgs.map(o => `<li><strong>#${o.id}</strong> — ${o.name} <span class="muted">(${new Date(o.created_at).toLocaleString()})</span></li>`).join('')
+          : '<li class="muted">No organizations yet.</li>';
+      } catch (err) {
+        orgList.innerHTML = `<li class="error">${err.message}</li>`;
+      }
+    }
+
+    loginForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const data = await api('/api/super-admin/login', {
+          method: 'POST',
+          body: JSON.stringify({
+            email: document.getElementById('email').value,
+            password: document.getElementById('password').value,
+          }),
+        });
+        setToken(data.token);
+        showMessage(loginMessage, '', 'success');
+        showDashboard();
+      } catch (err) {
+        showMessage(loginMessage, err.message);
+      }
+    });
+
+    createOrgForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const nameInput = document.getElementById('org-name');
+      try {
+        const org = await api('/api/super-admin/organizations', {
+          method: 'POST',
+          body: JSON.stringify({ name: nameInput.value }),
+        });
+        showMessage(createMessage, `Created "${org.name}" (ID: ${org.id})`, 'success');
+        nameInput.value = '';
+        loadOrganizations();
+      } catch (err) {
+        showMessage(createMessage, err.message);
+      }
+    });
+
+    document.getElementById('logout-btn').addEventListener('click', () => {
+      clearToken();
+      dashboardSection.hidden = true;
+      loginSection.hidden = false;
+    });
+
+    if (getToken()) showDashboard();
+  </script>
+</body>
+</html>
